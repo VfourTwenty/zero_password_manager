@@ -9,6 +9,7 @@ client and must never be used, otherwise the caller picks the key that the
 lockout counts against (and can pick a whitelisted address such as
 127.0.0.1 to never be counted at all).
 """
+
 import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
@@ -20,34 +21,40 @@ from server.utils import get_client_ip
 pytestmark = pytest.mark.security
 
 STRONG_PASSWORD = "Correct-Horse-Battery-77!"
-PROXY = "127.0.0.1"          # default TRUSTED_PROXY_RANGES and WHITELIST_IPS
+PROXY = "127.0.0.1"  # default TRUSTED_PROXY_RANGES and WHITELIST_IPS
 REAL_CLIENT = "203.0.113.50"  # what the proxy appends for the attacker
 
 
 def _request(client_host: str, xff: str | list[str] | None) -> Request:
     if xff is None:
         lines = []
+    elif isinstance(xff, str):
+        lines = [xff]
     else:
-        lines = [xff] if isinstance(xff, str) else xff
+        lines = xff
     headers = [(b"x-forwarded-for", v.encode()) for v in lines]
-    return Request({
-        "type": "http",
-        "method": "GET",
-        "path": "/",
-        "headers": headers,
-        "client": (client_host, 12345),
-        "scheme": "http",
-        "server": ("testserver", 80),
-        "query_string": b"",
-    })
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "headers": headers,
+            "client": (client_host, 12345),
+            "scheme": "http",
+            "server": ("testserver", 80),
+            "query_string": b"",
+        }
+    )
 
 
 # --------------------------------------------------------------------------
 # Unit: get_client_ip
 # --------------------------------------------------------------------------
 
+
 def test_spoofed_leftmost_hop_is_ignored():
-    # Client sent "X-Forwarded-For: 198.51.100.7"; nginx appended the real peer.
+    # Client sent "X-Forwarded-For: 198.51.100.7"; nginx appended the real
+    # peer.
     req = _request(PROXY, f"198.51.100.7, {REAL_CLIENT}")
     assert get_client_ip(req) == REAL_CLIENT
 
@@ -67,7 +74,9 @@ def test_separate_header_lines_are_joined_in_order():
 
 
 def test_chain_of_trusted_proxies_resolves_to_real_client(monkeypatch):
-    monkeypatch.setattr(settings, "TRUSTED_PROXY_RANGES", ["127.0.0.1", "10.0.0.0/8"])
+    monkeypatch.setattr(
+        settings, "TRUSTED_PROXY_RANGES", ["127.0.0.1", "10.0.0.0/8"]
+    )
     # client -> edge proxy 10.0.0.5 -> local nginx 127.0.0.1 -> app
     req = _request(PROXY, f"198.51.100.7, {REAL_CLIENT}, 10.0.0.5")
     assert get_client_ip(req) == REAL_CLIENT
@@ -79,7 +88,9 @@ def test_untrusted_peer_header_is_ignored():
 
 
 def test_all_hops_trusted_returns_leftmost(monkeypatch):
-    monkeypatch.setattr(settings, "TRUSTED_PROXY_RANGES", ["127.0.0.1", "10.0.0.0/8"])
+    monkeypatch.setattr(
+        settings, "TRUSTED_PROXY_RANGES", ["127.0.0.1", "10.0.0.0/8"]
+    )
     req = _request(PROXY, "10.0.0.9, 10.0.0.5")
     assert get_client_ip(req) == "10.0.0.9"
 
@@ -95,10 +106,12 @@ def test_invalid_rightmost_hop_does_not_fall_through_to_spoofed_hops():
 # End-to-end: the lockout behind a trusted proxy
 # --------------------------------------------------------------------------
 
+
 @pytest.fixture()
 def proxied_client(client):
     """TestClient whose TCP peer is the local reverse proxy (127.0.0.1)."""
     from server.auth.router import rate_limiter
+
     rate_limiter.locks.clear()
     with TestClient(app, client=(PROXY, 50000)) as c:
         yield c
@@ -115,7 +128,11 @@ def _login(c, password, xff):
 
 def test_rotating_spoofed_xff_still_locks_out_real_client(proxied_client):
     c = proxied_client
-    assert c.post("/register", json={"login": "victim", "password": STRONG_PASSWORD}).status_code == 201
+    response = c.post(
+        "/register",
+        json={"login": "victim", "password": STRONG_PASSWORD},
+    )
+    assert response.status_code == 201
 
     statuses = []
     for i in range(4):
@@ -127,11 +144,17 @@ def test_rotating_spoofed_xff_still_locks_out_real_client(proxied_client):
     assert r.json()["detail"] == "IP temporarily blocked"
 
 
-def test_spoofed_whitelisted_xff_does_not_bypass_lockout(proxied_client, db_session):
+def test_spoofed_whitelisted_xff_does_not_bypass_lockout(
+    proxied_client, db_session
+):
     from server.models import FailedAttempt
 
     c = proxied_client
-    assert c.post("/register", json={"login": "victim", "password": STRONG_PASSWORD}).status_code == 201
+    response = c.post(
+        "/register",
+        json={"login": "victim", "password": STRONG_PASSWORD},
+    )
+    assert response.status_code == 201
 
     for _ in range(4):
         _login(c, "wrong-password", f"127.0.0.1, {REAL_CLIENT}")

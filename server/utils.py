@@ -6,7 +6,6 @@ from fastapi import Request
 
 from .config import settings
 
-
 # NOTE: the legacy `EncryptionService` (server-side seed-phrase encryption)
 # was REMOVED as part of the zero-knowledge audit. The server must not hold
 # a key capable of decrypting user secrets — that's the recovery-bypass
@@ -18,7 +17,7 @@ from .config import settings
 
 
 def is_trusted_proxy(ip: str) -> bool:
-    """True if ``ip`` is listed in (or inside a range of) TRUSTED_PROXY_RANGES."""
+    """Check whether the IP matches a trusted proxy address or range."""
     try:
         addr = ipaddress.ip_address(ip)
     except ValueError:
@@ -35,7 +34,9 @@ def is_trusted_proxy(ip: str) -> bool:
     return False
 
 
-def resolve_client_ip(peer_ip: Optional[str], forwarded_for: Optional[str]) -> Optional[str]:
+def resolve_client_ip(
+    peer_ip: Optional[str], forwarded_for: Optional[str]
+) -> Optional[str]:
     """
     Resolve the real client IP from the TCP peer and an X-Forwarded-For header.
 
@@ -45,7 +46,7 @@ def resolve_client_ip(peer_ip: Optional[str], forwarded_for: Optional[str]) -> O
     trusted proxies, and return the first hop that is not one: that is the
     address our own proxy saw. Never read further left than that.
 
-    - Peer is not a trusted proxy: the header is ignored, the peer is the client.
+    - For an untrusted peer, ignore the header and return the peer.
     - A hop is not a valid IP: stop and return the last address we could
       attribute (the proxy that forwarded it) rather than skipping past it
       onto client-controlled values.
@@ -79,18 +80,26 @@ def forwarded_for_header(request: Request) -> Optional[str]:
     chain; join every line, as uvicorn's ProxyHeadersMiddleware does.
     """
     values = request.headers.getlist("x-forwarded-for")
-    return ", ".join(values) if values else None
+    if values:
+        return ", ".join(values)
+    return None
 
 
 def get_client_ip(request: Request) -> str:
-    """Return the real client IP, trusting X-Forwarded-For only from trusted proxies."""
-    peer_ip = request.client.host if request.client else None
+    """Use X-Forwarded-For only when the known peer is trusted."""
+    if request.client:
+        peer_ip = request.client.host
+    else:
+        peer_ip = None
+
     resolved = resolve_client_ip(peer_ip, forwarded_for_header(request))
-    return resolved or "unknown"
+    if resolved:
+        return resolved
+    return "unknown"
 
 
 def get_favicon_url(site_url: Optional[str]) -> Optional[str]:
-    """Return a Clearbit logo URL for a domain, or None if the URL is unusable."""
+    """Return a favicon URL or None if the site URL is unusable."""
     if not site_url:
         return None
     try:
@@ -108,6 +117,6 @@ def get_favicon_url(site_url: Optional[str]) -> Optional[str]:
 
 
 def attach_favicons(entries: list) -> None:
-    """Attach a transient favicon_url to each item in a list of password-like objects."""
+    """Attach a transient favicon_url to each entry."""
     for entry in entries:
         entry.favicon_url = get_favicon_url(entry.site_url)
