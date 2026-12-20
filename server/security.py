@@ -19,7 +19,7 @@ import ipaddress
 from fastapi import Request
 from user_agents import parse
 
-# Усиленные параметры безопасности
+# Enhanced security settings
 SECURITY_PARAMS = {
     "ARGON2": {
         "argon2__time_cost": 4,
@@ -442,8 +442,7 @@ class SecurityManager:
     @staticmethod
     def verify_captcha(solution: str) -> bool:
         """Verify CAPTCHA solution (placeholder logic)."""
-        # В реальной системе здесь будет проверка ключа в Redis или вызов
-        # внешнего API
+        # In production, check the key in Redis or call an external API.
         return solution == "validated_captcha_mock"
 
     @staticmethod
@@ -458,7 +457,7 @@ class SecurityManager:
     @staticmethod
     def notify_security_team(event_type: str, details: dict):
         """Notify security team about critical events."""
-        # Реализация оповещения (лог, Telegram и т.д.)
+        # Send alerts via logging, Telegram, or another channel.
         print(f"SECURITY NOTIFICATION [{event_type}]: {details}")
 
     @staticmethod
